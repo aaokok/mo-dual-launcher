@@ -102,7 +102,9 @@ Rust 入口用于本地遭遇战与观战，战役和联机请选原版。此非
 {marker}"""
     release = next((item for item in api("releases?per_page=100") if item["tag_name"] == tag), None)
     if not release:
-        release = api("releases", tag_name=tag, target_commitish=revisions["launcher"],
+        # Tag the current release workflow. build.json records the exact binary
+        # sources even when promoting an earlier build with identical inputs.
+        release = api("releases", tag_name=tag, target_commitish=os.environ["GITHUB_SHA"],
                       name=f"MO Dual {tag} · 心灵终结 3.3.6 双引擎安装包", body=notes, draft=True)
     if marker not in release["body"]:
         raise ValueError("Tag is already in use by another build")
