@@ -1,8 +1,14 @@
-param([Parameter(Mandatory)][string]$Engine, [switch]$SkipBuild, [switch]$SetupOnly)
+param(
+    [Parameter(Mandatory)][string]$Engine,
+    [switch]$SkipBuild,
+    [switch]$SetupOnly,
+    [string]$HudProject = "$PSScriptRoot\..\mo-spectator-hud",
+    [string]$VeraProject = "$PSScriptRoot\..\vera20k-MO"
+)
 $ErrorActionPreference = 'Stop'
-$project = (Resolve-Path "$PSScriptRoot\..\..").Path
-$vera = (Resolve-Path "$project\..\vera20k-MO").Path
-$build = "$project\release\dual"
+$project = (Resolve-Path -LiteralPath $HudProject).Path
+$vera = (Resolve-Path -LiteralPath $VeraProject).Path
+$build = "$PSScriptRoot\release\dual"
 $stage = "$build\files"
 $zip = "$build\payload.zip"
 $setup = "$build\MO336-Dual-Setup.exe"
