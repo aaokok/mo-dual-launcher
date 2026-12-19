@@ -86,7 +86,7 @@ internal static class Setup
         // Keep the client's windowed/borderless checkboxes but avoid legacy QRes.
         File.WriteAllText(Path.Combine(dir, @"Resources\Renderers.ini"),
             "[Renderers]\r\n0=CnC_DDraw\r\n[DefaultRenderer]\r\nUNKNOWN=CnC_DDraw\r\nWINXP=CnC_DDraw\r\nWINVISTA=CnC_DDraw\r\nWIN7=CnC_DDraw\r\nWIN810=CnC_DDraw\r\nUNIX=CnC_DDraw\r\n" +
-            "[CnC_DDraw]\r\nUIName=VERA20K (Rust)\r\nDLLName=cnc-ddraw.dll\r\nConfigFileName=ddraw.ini\r\nResConfigFileName=cnc-ddraw.ini\r\nWindowedModeSection=ddraw\r\nWindowedModeKey=windowed\r\nBorderlessWindowedModeKey=border\r\nIsBorderlessWindowedModeKeyReversed=true\r\nUseQres=false\r\n");
+            "[CnC_DDraw]\r\nUIName=MO Dual (Rust)\r\nDLLName=cnc-ddraw.dll\r\nConfigFileName=ddraw.ini\r\nResConfigFileName=cnc-ddraw.ini\r\nWindowedModeSection=ddraw\r\nWindowedModeKey=windowed\r\nBorderlessWindowedModeKey=border\r\nIsBorderlessWindowedModeKeyReversed=true\r\nUseQres=false\r\n");
         File.Copy(Path.Combine(dir, @"Resources\cnc-ddraw.ini"), Path.Combine(dir, "ddraw.ini"));
         var draw = new Ini(Path.Combine(dir, "ddraw.ini"));
         draw.Set("ddraw", "windowed", "True");

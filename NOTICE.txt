@@ -1,0 +1,18 @@
+MO Dual · 非官方修改版 / Unofficial modified Windows build
+2026-12-19 · https://github.com/aaokok/mo-dual-launcher
+
+Based on 928274/vera20k-MO and YuriPlanet/vera20k.
+Copyright © 2026 Halvor Nikolai Rusten and VERA20K contributors.
+Modifications: spectator telemetry, sampling stability, display settings,
+and distinct MO Dual build identity. The internal filename vera20k.exe
+is retained for HUD process detection. No upstream endorsement is implied.
+The engine and its patches are provided under GPL-3.0-only with the
+upstream notices in LEGAL.md and LICENSE-GPL. See LICENSES for credits.
+This product includes software developed by the Ares Contributors,
+the Phobos Developers, and the Kratos Authors.
+The HUD icon is from aaokok/mo-spectator-hud (MIT, see HUD/LICENSE).
+The original launcher and installer code is MIT licensed.
+
+对应的修改版引擎源码、构建版本和校验值随同一次工作流的安装包提供。
+Engine sources: engine-source.zip alongside the installer in the Actions artifact.
+Revision information: build.json. No retail game installation is included.

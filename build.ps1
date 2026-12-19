@@ -26,7 +26,8 @@ if (!$SetupOnly) {
     $outDir = "$project\host\src\MoHud.Desktop\bin\Release\net8.0-windows"
     foreach ($dir in 'assets','wwwroot') { Copy-Item -LiteralPath "$outDir\$dir" -Destination "$stage\HUD" -Recurse }
     Copy-Item -LiteralPath $Engine -Destination "$stage\Rust\vera20k.exe"
-    Copy-Item -LiteralPath "$PSScriptRoot\config.toml","$vera\LICENSE-GPL","$vera\LICENSES" -Destination "$stage\Rust" -Recurse
+    Copy-Item -LiteralPath "$PSScriptRoot\config.toml","$vera\LICENSE-GPL","$vera\LICENSES","$vera\LEGAL.md","$PSScriptRoot\NOTICE.txt" -Destination "$stage\Rust" -Recurse
+    Copy-Item -LiteralPath "$PSScriptRoot\LICENSE" -Destination $stage
     Copy-Item -LiteralPath "$project\LICENSE" -Destination "$stage\HUD"
     Copy-Item -LiteralPath "$PSScriptRoot\使用说明.txt" -Destination $stage
     $dash = "$vera\tools\telemetry-dashboard"

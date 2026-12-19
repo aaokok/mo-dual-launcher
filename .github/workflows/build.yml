@@ -77,7 +77,9 @@ jobs:
           path: hud
           persist-credentials: false
       - name: Verify and apply all three patches
-        run: ./launcher/ci/apply.ps1 -EngineRoot ./engine
+        run: |
+          ./launcher/ci/apply.ps1 -EngineRoot ./engine
+          ./launcher/ci/identity.ps1 -EngineRoot ./engine -HudRoot ./hud
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'

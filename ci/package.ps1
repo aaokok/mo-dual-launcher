@@ -11,7 +11,7 @@ try {
     if ($LASTEXITCODE -or !$exe -or !(Test-Path -LiteralPath $exe)) { throw 'Missing verified Rust executable' }
     $tree = git write-tree
     if ($LASTEXITCODE) { throw 'No engine tree' }
-    git archive --format=zip -1 --prefix=vera20k-MO/ "-o" "$bundle/engine-source.zip" $tree
+    git archive --format=zip -1 --prefix=mo-dual-engine/ -o "$bundle/engine-source.zip" $tree -- . ':(exclude)docs/images' ':(exclude)art/branding' ':(exclude)integrations/launcher/public' ':(exclude)integrations/launcher/src-tauri/icons' ':(exclude).github/release/windows/test-game'
     if ($LASTEXITCODE) { throw 'Cannot archive engine sources' }
 } finally { Pop-Location }
 & "$root/build.ps1" -Engine $exe -VeraProject $engine -HudProject $hud -SkipBuild
@@ -38,7 +38,7 @@ try {
         if ((Get-FileHash -InputStream $stream).Hash -ne (Get-FileHash -LiteralPath $exe).Hash) { throw 'Engine hash mismatch' }
     } finally { $stream.Dispose() }
 } finally { $zip.Dispose() }
-Copy-Item -LiteralPath "$dir/$installer","$root/使用说明.txt" -Destination $bundle
+Copy-Item -LiteralPath "$dir/$installer","$root/使用说明.txt","$root/NOTICE.txt" -Destination $bundle
 @{
     launcher = git -C $root rev-parse HEAD
     engine = git -C $engine rev-parse HEAD
