@@ -1,11 +1,13 @@
-name: Build MO Dual Launcher
+name: Build and release MO Dual Launcher
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['**.md']
   workflow_dispatch:
+    inputs:
+      source_run:
+        description: '可选，复用同版本成功构建的数字运行 ID，留空则重新编译'
+        type: string
+        required: false
   schedule:
-    - cron: '47 19 * * *'
+    - cron: '47 19 * * 0' # Monday 03:47 in China
 
 permissions:
   contents: read
@@ -23,12 +25,19 @@ jobs:
       engine: ${{ steps.refs.outputs.engine }}
       hud: ${{ steps.refs.outputs.hud }}
       name: ${{ steps.refs.outputs.name }}
-      build: ${{ steps.refs.outputs.build }}
+      mode: ${{ steps.refs.outputs.mode }}
+      key: ${{ steps.refs.outputs.key }}
+      launcher: ${{ steps.refs.outputs.launcher }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Check mirror and select immutable sources
         id: refs
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
         run: |
           set -euo pipefail
           upstream=$(gh api repos/928274/vera20k-MO/branches/mo --jq .commit.sha)
@@ -39,17 +48,33 @@ jobs:
             echo "::error::Fork is behind or diverged. Check aaokok/vera20k-MO Sync MO before retrying."
             exit 1
           fi
-          name="MO336-win64-${engine:0:12}-${hud:0:12}-${GITHUB_SHA:0:12}"
-          build=true
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" --jq '[.artifacts[] | select(.expired==false)] | length')
-            if [[ "$count" -gt 0 ]]; then build=false; fi
+          # A documentation or publishing-only change doesn't alter the installer.
+          fingerprint() {
+            git ls-tree -r "$1" | awk -F '\t' '$2 != "README.md" && $2 != "ci/release.py" && $2 !~ /^\.github\/workflows\//' | sha256sum | cut -d' ' -f1
+          }
+          key="$engine/$hud/$(fingerprint "$GITHUB_SHA")"
+          launcher=$GITHUB_SHA
+          mode=build
+          if [[ -n "$SOURCE_RUN" ]]; then
+            [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+            launcher=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq '
+              select(.conclusion=="success" and .head_branch=="main" and .head_repository.full_name=="aaokok/mo-dual-launcher"
+                and .path==".github/workflows/build.yml" and (.event=="push" or .event=="schedule" or .event=="workflow_dispatch")) | .head_sha')
+            [[ "$launcher" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$launcher" HEAD || exit 1
+            [[ "$key" == "$engine/$hud/$(fingerprint "$launcher")" ]] || { echo "::error::Installer sources changed. Build again."; exit 1; }
+            mode=reuse
+          elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '
+              [ .[] | select(.draft==false and .prerelease==false) ][0] |
+              select([.assets[]? | select(.state=="uploaded") | .name] | contains(["MO336-Dual-Setup.exe","engine-source.zip","SHA256SUMS.txt","build.json","NOTICE.txt","Install.txt"])) | .body')
+            if [[ "$previous" == *"<!-- mo-dual:$key -->"* ]]; then mode=skip; fi
           fi
-          printf 'engine=%s\nhud=%s\nname=%s\nbuild=%s\n' "$engine" "$hud" "$name" "$build" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+          name="MO336-win64-${engine:0:12}-${hud:0:12}-${launcher:0:12}"
+          printf 'engine=%s\nhud=%s\nlauncher=%s\nname=%s\nmode=%s\nkey=%s\n' "$engine" "$hud" "$launcher" "$name" "$mode" "$key" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
 
   windows:
     needs: resolve
-    if: needs.resolve.outputs.build == 'true'
+    if: needs.resolve.outputs.mode == 'build'
     runs-on: windows-2025
     timeout-minutes: 100
     env:
@@ -113,3 +138,29 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+
+  release:
+    needs: [resolve, windows]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      ((needs.resolve.outputs.mode == 'build' && needs.windows.result == 'success') ||
+       (needs.resolve.outputs.mode == 'reuse' && needs.windows.result == 'skipped'))
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify artifacts, then publish the installer and corresponding source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run || github.run_id }}
+          ARTIFACT_NAME: ${{ needs.resolve.outputs.name }}
+          ENGINE_SHA: ${{ needs.resolve.outputs.engine }}
+          HUD_SHA: ${{ needs.resolve.outputs.hud }}
+          LAUNCHER_SHA: ${{ needs.resolve.outputs.launcher }}
+          SOURCE_KEY: ${{ needs.resolve.outputs.key }}
+        run: python3 ci/release.py

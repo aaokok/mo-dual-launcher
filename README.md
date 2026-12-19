@@ -2,24 +2,26 @@
 
 这是一个 Windows x64 非官方项目，基于 [928274/vera20k-MO](https://github.com/928274/vera20k-MO/tree/mo) 和 [双引擎 HUD](https://github.com/aaokok/mo-spectator-hud/tree/feature/dual-engine-hud)。玩家需要自备心灵终结 3.3.6。Rust 入口用于本地遭遇战和观战，战役和联机请使用原版入口。
 
-## 获取测试安装包
+## [直接下载安装包 · Windows 64 位（约 141 MB）](https://github.com/aaokok/mo-dual-launcher/releases/latest/download/MO336-Dual-Setup.exe)
 
-1. 登录 GitHub，打开 [Windows 构建记录](https://github.com/aaokok/mo-dual-launcher/actions/workflows/build.yml)，选择最近一次 **windows** 任务成功且有附件的运行记录。
-2. 下载 **Artifacts** 下的 `MO336-win64-…`，解压后查看 `使用说明.txt`。安装程序为 `MO336-Dual-Setup.exe`。可用 PowerShell 的 `Get-FileHash .\MO336-Dual-Setup.exe` 核对 `SHA256SUMS.txt`。
-3. 退出游戏、客户端和旧 HUD，再运行安装程序。两个快捷方式仅创建在游戏目录。切换前先退出客户端和游戏，HUD 可常驻托盘。
+1. 只需下载上面的 `MO336-Dual-Setup.exe`，无需登录 GitHub 或下载源码。请预留 3 GB 空间。
+2. 退出游戏、客户端和托盘里的 HUD。升级前先备份并移走原有的 `MODual` 文件夹和两个快捷方式。
+3. 双击安装程序，选择游戏目录里的 `MentalOmegaClient.exe`。打开游戏目录，用「心灵终结（原版）」或「心灵终结（Rust）」启动。切换引擎前先退出客户端和游戏，HUD 可常驻托盘。
 
-自动构建通过只代表编译、HUD 测试和安装包内容校验完成。产物未经签名，不代表已完成真实对局或联机测试。安装、备份和卸载步骤见[使用说明](使用说明.txt)。
+[最新版本与校验值](https://github.com/aaokok/mo-dual-launcher/releases/latest) · [历史版本](https://github.com/aaokok/mo-dual-launcher/releases) · [安装、备份与卸载说明](使用说明.txt)
+
+安装程序未经签名。自动构建会运行 HUD 测试，检查安装包内容和校验值，未覆盖真实对局或联机测试。
 
 ## 自动同步和构建
 
 | 北京时间（计划） | 任务 | 行为 |
 | --- | --- | --- |
-| 每天 03:17 | [Sync MO](https://github.com/aaokok/vera20k-MO/actions/workflows/sync.yml) | 将 [Fork 的 mo 分支](https://github.com/aaokok/vera20k-MO/tree/mo) 快进到上游 `928274/vera20k-MO:mo`。有分叉就停止，保留本地提交。 |
-| 每天 03:47 | [Build MO Dual Launcher](https://github.com/aaokok/mo-dual-launcher/actions/workflows/build.yml) | 检查上游和 Fork 一致，锁定引擎、HUD、启动器三个提交。同版本仍有有效产物时跳过 Windows 编译。 |
+| 每周一 03:17 | [Sync MO](https://github.com/aaokok/vera20k-MO/actions/workflows/sync.yml) | 将 [Fork 的 mo 分支](https://github.com/aaokok/vera20k-MO/tree/mo) 快进到上游 `928274/vera20k-MO:mo`。有分叉就停止，保留本地提交。 |
+| 每周一 03:47 | [构建与发布](https://github.com/aaokok/mo-dual-launcher/actions/workflows/build.yml) | 检查上游和 Fork 一致。引擎、HUD 或安装包相关源码有变化时编译并发布。 |
 
-Fork 的默认分支 `automation` 只维护同步任务。构建任务使用只读权限，在临时目录打补丁，运行 HUD 前后端测试，编译 Rust，打包并校验关键文件。失败时不上传新包。成功产物保留 7 天，含安装程序、配套修改版引擎源码、版本清单和校验值。这里不会自动发布正式 Release。
+Fork 的默认分支 `automation` 只维护同步任务。Windows 构建任务使用只读权限。独立的发布任务复核构建来源和 SHA-256，将安装包、对应引擎源码、版本清单、说明和校验值传至草稿。所有附件验证通过后才公开并标记为 Latest。构建失败会保留上次发布版。中间产物保留 7 天，已发布的附件可从 Releases 持续下载。
 
-维护者可以依次在两个工作流点 **Run workflow**，等待同步完成再手动构建。手动构建会跳过重复版本检查。推送到本仓库 `main` 也会触发构建，纯 Markdown 修改除外。定时任务可能延迟，[公开仓库连续 60 天无活动时 GitHub 会停用定时任务](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)。
+推送代码不会触发编译。维护者也可手动运行 Sync MO，成功后在构建工作流点 **Run workflow**。留空会重新编译并发布，填写匹配的历史运行 ID 可复用成功且未过期的同版本构建。定时任务可能延迟，[公开仓库连续 60 天无活动时 GitHub 会停用定时任务](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)。
 
 ## 引擎补丁
 
