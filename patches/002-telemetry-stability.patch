@@ -1,0 +1,26 @@
+diff --git a/src/app/telemetry_capture.rs b/src/app/telemetry_capture.rs
+index 268a2c10b579e1624990d217217b77695239d182..ca222cbf5e05035cba014174f27cbb4770eab129 100644
+--- a/src/app/telemetry_capture.rs
++++ b/src/app/telemetry_capture.rs
+@@ -216,7 +216,9 @@ pub fn capture_snapshot(
+     screen: &crate::ui::game_screen::GameScreen,
+     rules: Option<&crate::rules::ruleset::RuleSet>,
+ ) -> Option<TelemetrySnapshot> {
+-    let runtime = match_state.sim_runtime.runtime()?;
++    // The draw-only copy retains houses and powers but has no entity store.
++    // Never report that as a simultaneous loss of every army.
++    let runtime = match_state.sim_runtime.home_runtime()?;
+     let mut snapshot = runtime.simulation.telemetry_snapshot();
+     #[cfg(feature = "debug-tools")]
+     {
+@@ -547,7 +549,9 @@ pub fn publish_if_due(
+     if !diag.telemetry_observer.active() {
+         return;
+     }
+-    if !diag.telemetry_publisher.publish_due(Instant::now()) {
++    // Retry on the next render pass without consuming the publishing interval
++    // or forcing the simulation worker to hand the world back early.
++    if match_state.sim_runtime.is_lent() || !diag.telemetry_publisher.publish_due(Instant::now()) {
+         return;
+     }
+     let Some(mut snapshot) = capture_snapshot(

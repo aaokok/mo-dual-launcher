@@ -1,0 +1,275 @@
+diff --git a/src/app/presentation/sidebar_surface.rs b/src/app/presentation/sidebar_surface.rs
+index 7d617fa21b412b68fedb42b936bf88189e24913e..8c8a918232756f57b029d8538a69ec963f085e95 100644
+--- a/src/app/presentation/sidebar_surface.rs
++++ b/src/app/presentation/sidebar_surface.rs
+@@ -823,6 +823,7 @@ impl SidebarSurface {
+ 
+     /// The frame the surfaces are laid out for.
+     #[cfg(any(
++        feature = "telemetry-dashboard",
+         target_os = "android",
+         all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")
+     ))]
+diff --git a/src/app/telemetry_capture.rs b/src/app/telemetry_capture.rs
+index 007434544ef7f0e9b84cdd0cc372c403d139a14d..268a2c10b579e1624990d217217b77695239d182 100644
+--- a/src/app/telemetry_capture.rs
++++ b/src/app/telemetry_capture.rs
+@@ -80,6 +80,133 @@ fn bounded_text(value: &str, maximum: usize) -> String {
+     value[..end].to_owned()
+ }
+ 
++/// Keep live HUD counts independent of the dashboard's top 16 (including buildings).
++/// Separate passengers so the HUD's hot-reloadable unit rules can exclude them.
++fn capture_hud(
++    snapshot: &mut TelemetrySnapshot,
++    sim: &Simulation,
++    rules: &crate::rules::ruleset::RuleSet,
++) {
++    use crate::sim::telemetry::{HudHouse, HudSuper, HudUnit};
++    use std::collections::BTreeMap;
++
++    // Global row budget leaves room for other observations in the dashboard frame.
++    let mut remaining = 1536usize;
++    let mut owners = BTreeMap::new();
++    let frame = sim.session().binary_frame() as i32;
++    for (index, ((owner, _), house)) in sim.houses().iter().zip(&mut snapshot.houses).enumerate() {
++        if house.passive {
++            continue;
++        }
++        owners.insert(*owner, index);
++        let hud = house.hud.insert(HudHouse::default());
++        let Some(weapons) = sim.super_weapons().get(owner) else {
++            continue;
++        };
++        let mut views = crate::sim::superweapon::superweapon_views_for_owner(sim, rules, owner);
++        views.sort_by_key(|v| rules.super_weapon_index(&v.display_name));
++        for view in views {
++            if !view.ares_show_cameo || remaining == 0 {
++                continue;
++            }
++            let Some(kind) = rules.super_weapon(&view.display_name) else {
++                continue;
++            };
++            let Some(sw) = weapons.get(&view.type_id) else {
++                continue;
++            };
++            let drain = sw.charge_drain_state();
++            hud.supers.push(HudSuper {
++                id: bounded_text(&view.display_name, TELEMETRY_MAX_NAME_BYTES),
++                ready: view.is_ready,
++                suspended: !view.is_online,
++                manual: kind.manual_control,
++                total: sw.recharge_time(kind).max(0),
++                left: sw.charge_remaining(frame).max(0),
++                drain,
++                drain_total: if drain == 2 {
++                    sw.charge_duration().max(0)
++                } else {
++                    0
++                },
++                pct: view.display.stage.clamp(0, 54) * 100 / 54,
++            });
++            remaining -= 1;
++        }
++    }
++    let mut units = BTreeMap::new();
++    for (_, entity, core) in sim.entities().iter_with_core() {
++        if !core.is_alive() || entity.category() == EntityCategory::Structure {
++            continue;
++        }
++        let Some(&index) = owners.get(&entity.owner()) else {
++            continue;
++        };
++        let loaded = core.status().in_limbo();
++        if loaded && !entity.passenger_role().is_inside_transport() {
++            continue;
++        }
++        let id = entity.type_ref();
++        let Some(kind) = sim.interner().object_type(id, rules) else {
++            continue;
++        };
++        if kind.spawned {
++            continue;
++        }
++        let key = (index, id, loaded);
++        if units.len() >= remaining && !units.contains_key(&key) {
++            continue;
++        }
++        let row = units.entry(key).or_insert_with(|| HudUnit {
++            id: bounded_text(sim.interner().resolve(id), TELEMETRY_MAX_NAME_BYTES),
++            loaded,
++            ..HudUnit::default()
++        });
++        row.count += 1;
++        row.hp = row.hp.saturating_add(core.health().current());
++        row.maxhp = row.maxhp.saturating_add(kind.strength.max(0));
++        row.veterancy = row.veterancy.max(entity.veterancy.rank() / 100);
++    }
++    for ((index, _, _), row) in units {
++        if let Some(hud) = &mut snapshot.houses[index].hud {
++            hud.units.push(row);
++        }
++    }
++}
++
++/// Use the rendered column and its native buttons, including sidebar size,
++/// row rounding and theme. Keep both the minimap and the scroll footer clear.
++fn hud_layout(
++    frame: crate::ui::sidebar::SidebarFrame,
++    spec: &crate::ui::sidebar::SidebarChromeLayoutSpec,
++) -> Option<crate::sim::telemetry::HudLayout> {
++    use crate::ui::sidebar::{SidebarPart, compute_layout_with_spec};
++
++    if frame.is_band() || frame.places().side_floats {
++        return None;
++    }
++    let layout = compute_layout_with_spec(*spec, frame);
++    let (width, height) = frame.frame_size();
++    let (x, y, w, h) = frame.column();
++    let (vx, vy, vw, vh) = frame.tactical_rect();
++    let radar = frame.rect_to_frame_px(layout.minimap_rect(spec));
++    let to_y = |v: f32| (frame.frame_top() + v * frame.scale()).round() as u32;
++    let top = to_y(layout.origin(spec, SidebarPart::Repair)[1])
++        .max((radar[1] + radar[3]).max(0) as u32);
++    let bottom = to_y(layout.side3_y).min(y + h);
++    if bottom <= top {
++        return None;
++    }
++    Some(crate::sim::telemetry::HudLayout {
++        width,
++        height,
++        view_rect: [vx, vy, vw, vh],
++        sidebar_rect: [x, y, w, h],
++        radar_rect: radar,
++        queue_rect: [x, top, w, bottom - top],
++    })
++}
++
+ /// Capture one full dashboard snapshot, or `None` when no match is running.
+ pub fn capture_snapshot(
+     platform: &crate::app::PlatformState,
+@@ -163,11 +290,23 @@ pub fn capture_snapshot(
+         held: match_state.control.spectate_hold(),
+         paused: match_state.control.spectate_pause(),
+         world_paused: match_state.paused(),
++        menu_open: match_state.menus.in_game_menu()
++            != crate::ui::pause_menu::InGameMenuState::Closed,
++        hud_layout: renderer.sidebar_surface.as_ref().and_then(|surface| {
++            hud_layout(surface.frame(), match_state.match_presentation.sidebar_layout_spec())
++        }),
+         // InGame is the match on screen. `started` alone outlives the match:
+         // the runtime is retained past the score page, so the screen is what
+         // answers whether the match is still here.
+         live: matches!(screen, crate::ui::game_screen::GameScreen::InGame),
+     });
++    if snapshot
++        .session
++        .as_ref()
++        .is_some_and(|s| s.live && s.game_mode == "skirmish")
++    {
++        capture_hud(&mut snapshot, sim, &runtime.resources.rules);
++    }
+     snapshot.debug = Some(capture_debug(
+         &diag.overlays,
+         match_state,
+diff --git a/src/bin/telemetry-serve.rs b/src/bin/telemetry-serve.rs
+index 24aea6a6124a808fcdefddbae9352e44ac22586d..c661d5c598235ca35e4ad8b731ac15608c6fe5ba 100644
+--- a/src/bin/telemetry-serve.rs
++++ b/src/bin/telemetry-serve.rs
+@@ -470,6 +470,8 @@ fn main() -> Result<(), String> {
+                 paused: false,
+                 // Its own world always advances.
+                 world_paused: false,
++                menu_open: false,
++                hud_layout: None,
+                 // The demo server owns no loadable match either.
+                 live: false,
+             });
+diff --git a/src/sim/telemetry.rs b/src/sim/telemetry.rs
+index 806875816d28b8bb79b73771f68114399d828422..705db1a6ae2dc5e3fe8f86ce100515e9d894147d 100644
+--- a/src/sim/telemetry.rs
++++ b/src/sim/telemetry.rs
+@@ -243,6 +243,9 @@ pub struct HousePopulation {
+     /// `TELEMETRY_MAX_ROSTER`: the secondary screen lists the bulk, not the
+     /// long tail.
+     pub roster: Vec<TypeCount>,
++    /// Optional spectator projection. The dashboard roster remains a top-N summary.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub hud: Option<HudHouse>,
+     /// What this house is building right now, and what it has finished but not
+     /// yet placed. Empty for a house with no factory.
+     pub production: Vec<ProductionLine>,
+@@ -253,6 +256,35 @@ pub struct HousePopulation {
+     pub base_plan: Vec<BasePlan>,
+ }
+ 
++#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++pub struct HudHouse {
++    pub units: Vec<HudUnit>,
++    pub supers: Vec<HudSuper>,
++}
++
++#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++pub struct HudUnit {
++    pub id: String,
++    pub loaded: bool,
++    pub count: i32,
++    pub hp: i32,
++    pub maxhp: i32,
++    pub veterancy: u16,
++}
++
++#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++pub struct HudSuper {
++    pub id: String,
++    pub ready: bool,
++    pub suspended: bool,
++    pub manual: bool,
++    pub total: i32,
++    pub left: i32,
++    pub drain: i32,
++    pub drain_total: i32,
++    pub pct: i32,
++}
++
+ /// One object type held by a house, by live count. The secondary screen's
+ /// roster line ("GRIZZLY ×6"); derived from the entity store, never stored.
+ #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+@@ -642,6 +674,17 @@ pub struct CheatReport {
+     pub power_forced: bool,
+ }
+ 
++/// Rectangles in the rendered frame's coordinates, before any window scaling.
++#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++pub struct HudLayout {
++    pub width: u32,
++    pub height: u32,
++    pub view_rect: [u32; 4],
++    pub sidebar_rect: [u32; 4],
++    pub radar_rect: [i32; 4],
++    pub queue_rect: [u32; 4],
++}
++
+ /// Which match a stream belongs to. App-filled like every other non-sim
+ /// section: the header needs the session's identity, and the entity wall alone
+ /// cannot tell a campaign stage from a skirmish on the same map.
+@@ -674,6 +717,11 @@ pub struct SessionContext {
+     /// game's own menu, a debug pause or a network hold. The console couples
+     /// its recording to this, so a frozen picture is never filmed.
+     pub world_paused: bool,
++    /// An in-game modal is visible, independent of whether ticks advance.
++    #[serde(default)]
++    pub menu_open: bool,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub hud_layout: Option<HudLayout>,
+     /// The match is the screen: the in-game screen, not merely a started
+     /// session. False on the score page and in the shell, which the retained
+     /// runtime outlives. The console shows its end button only while this is
+@@ -822,6 +870,7 @@ impl Simulation {
+                 defeated: house.is_defeated(),
+                 base_center: house.base_center(),
+                 roster: Vec::new(),
++                hud: None,
+                 production: Vec::new(),
+                 squads: Vec::new(),
+                 base_plan: Vec::new(),

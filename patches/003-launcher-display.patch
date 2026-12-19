@@ -1,0 +1,69 @@
+diff --git a/src/app/initialize.rs b/src/app/initialize.rs
+index 85e9e2e3a0f8495014257f5be3e3279595b3972d..a259a293a8c1e168040169ecaf7d29702b1fddc5 100644
+--- a/src/app/initialize.rs
++++ b/src/app/initialize.rs
+@@ -527,6 +527,17 @@ impl App {
+         // is 800x600 (`player_launch_window_size`).
+         let inner_size: winit::dpi::Size = if capture {
+             PhysicalSize::new(window_width, window_height).into()
++        } else if startup_options.windowed
++            && (800..=7680).contains(&startup_options.screen_width)
++            && (600..=4320).contains(&startup_options.screen_height)
++        {
++            // A windowed HUD launch with an explicit -WIDTHxHEIGHT needs a
++            // physical client size matching its broadcast canvas, even on HiDPI.
++            PhysicalSize::new(
++                startup_options.screen_width as u32,
++                startup_options.screen_height as u32,
++            )
++            .into()
+         } else {
+             winit::dpi::LogicalSize::new(window_width, window_height).into()
+         };
+@@ -542,7 +553,15 @@ impl App {
+             }
+             _ => Vec::new(),
+         };
+-        let fullscreen = (!capture && !hidden_spawn_window && options_profile.full_screen())
++        // The MO client owns display settings for this launch only. Leave the
++        // standalone player's saved profile unchanged.
++        let mo_mode = std::env::var("MOHUD_DISPLAY_MODE").ok();
++        let full_screen = match mo_mode.as_deref() {
++            Some("fullscreen") => true,
++            Some("window" | "borderless") => false,
++            _ => options_profile.full_screen(),
++        };
++        let fullscreen = (!capture && !hidden_spawn_window && full_screen)
+             .then(|| super::display_target::fullscreen_for(&displays, options_profile.display()));
+         // A hidden run's window has a title of its own, so a second launch's
+         // single-instance search (`util::single_instance`) finds the player's.
+@@ -556,6 +575,7 @@ impl App {
+         let show_when_placed = cfg!(windows) && window_visible;
+         let mut window_attrs: WindowAttributes = WindowAttributes::default()
+             .with_title(title)
++            .with_decorations(capture || mo_mode.as_deref() != Some("borderless"))
+             .with_inner_size(inner_size)
+             .with_resizable(!capture)
+             .with_fullscreen(fullscreen)
+@@ -564,7 +584,11 @@ impl App {
+         // A player window shrinks no further than VERA's smallest offered
+         // window size, 800x600. Internal retail 640x480 art remains available
+         // to the startup shell and sealed capture paths.
+-        if !capture {
++        if !capture && matches!(inner_size, winit::dpi::Size::Physical(_)) {
++            // Match the units of the requested client. A 600-DIP limit
++            // would silently raise an explicit 720p launch to 750px at 125%.
++            window_attrs = window_attrs.with_min_inner_size(PhysicalSize::new(800, 600));
++        } else if !capture {
+             window_attrs = window_attrs.with_min_inner_size(winit::dpi::LogicalSize::new(800, 600));
+         }
+         // The Wayland app ID and X11 class, which the AppImage's desktop entry
+@@ -623,7 +647,7 @@ impl App {
+         // it from the attributes above.
+         if let Some(window) = &window
+             && !capture
+-            && !options_profile.full_screen()
++            && !full_screen
+         {
+             super::display_target::center_at_launch(window, &displays, options_profile.display());
+         }
