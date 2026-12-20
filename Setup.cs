@@ -36,7 +36,7 @@ internal static class Setup
             using (var gate = new Mutex(true, @"Local\MO336_Dual_Start", out owner))
             using (var progress = new Form { Text = Common.Title, Width = 480, Height = 142, StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog, ControlBox = false })
             {
-                if (!owner || Common.IsBusy(true)) throw new Exception("请先退出游戏、官方启动器和托盘里的 HUD，再安装。");
+                if (!owner || Common.IsBusy()) throw new Exception("请先退出游戏和官方启动器，再安装。");
                 if (!quiet)
                 {
                     label = new Label { Left = 26, Top = 20, Width = 420, Height = 28 };
@@ -46,7 +46,7 @@ internal static class Setup
                 }
                 Install();
             }
-            if (!quiet) MessageBox.Show("安装完成。请在游戏目录双击「心灵终结（原版）」或「心灵终结（Rust）」。\n\nRust 仅用于本地遭遇战和观战。切换前请关闭启动器，HUD 会在托盘自动跟随。\n\n" + root, Common.Title);
+            if (!quiet) MessageBox.Show("安装完成。请在游戏目录双击「心灵终结（原版）」或「心灵终结（Rust）」。\n\nRust 仅用于本地遭遇战和观战。切换前请关闭启动器。\n\n" + root, Common.Title);
             return 0;
         }
         catch (Exception ex)
@@ -134,7 +134,7 @@ internal static class Setup
             }
             if (!File.Exists(Path.Combine(rust, "RA2MO.ini"))) File.WriteAllText(Path.Combine(rust, "RA2MO.ini"), "");
             ConfigureRust(rust);
-            Status("正在安装 Rust 引擎和双引擎 HUD…");
+            Status("正在安装 Rust 引擎和启动工具…");
             using (var payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload"))
             using (var archive = new ZipArchive(payload, ZipArchiveMode.Read))
             {
@@ -149,7 +149,7 @@ internal static class Setup
                     Application.DoEvents();
                 }
             }
-            foreach (var file in new[] { "MOStart.exe", @"Rust\MOBridge.exe", @"Rust\vera20k.exe", @"Rust\config.toml", @"HUD\MoHud.Desktop.exe", @"HUD\assets\data\unit_catalog.json", @"HUD\wwwroot\control\index.html", @"HUD\wwwroot\overlay\index.html" })
+            foreach (var file in new[] { "MOStart.exe", @"Rust\MOBridge.exe", @"Rust\vera20k.exe", @"Rust\config.toml" })
                 if (!File.Exists(Path.Combine(stage, file))) throw new Exception("安装包不完整，缺少 " + file);
             Status("正在创建两个游戏目录快捷方式…");
             Directory.Move(stage, target);
@@ -164,7 +164,7 @@ internal static class Setup
                 shortcut.Arguments = i == 0 ? "original" : "rust";
                 shortcut.WorkingDirectory = root;
                 shortcut.IconLocation = Path.Combine(root, i == 0 ? "MentalOmegaClient.exe" : @"MODual\Rust\vera20k.exe") + ",0";
-                shortcut.Description = i == 0 ? "原版官方启动器 + 自动 HUD" : "Rust 本地遭遇战与观战 + 自动 HUD";
+                shortcut.Description = i == 0 ? "原版官方启动器" : "Rust 本地遭遇战与观战";
                 shortcut.Save();
                 File.Move(temp, path);
                 links.Add(path);

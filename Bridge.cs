@@ -35,7 +35,7 @@ internal static class Bridge
             var launch = Common.StartInfo(dir, "vera20k.exe", "-SPAWN -WIN -" + width + "x" + height);
             launch.EnvironmentVariables["VERA_TELEMETRY_ADDR"] = "127.0.0.1:0";
             launch.EnvironmentVariables["RA2_HOLD_MATCH_START"] = "0";
-            launch.EnvironmentVariables["MOHUD_DISPLAY_MODE"] = mode;
+            launch.EnvironmentVariables["MO_DUAL_DISPLAY_MODE"] = mode;
             using (var game = Process.Start(launch))
             {
                 File.WriteAllText(Path.Combine(dir, "MOBridge.log"), DateTime.Now.ToString("s") + " PID=" + game.Id + " " + mode + " " + launch.Arguments);

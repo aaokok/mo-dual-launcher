@@ -7,14 +7,13 @@ using System.Windows.Forms;
 
 internal static class Common
 {
-    public const string Title = "心灵终结 3.3.6  ·  双引擎 HUD";
+    public const string Title = "心灵终结 3.3.6  ·  双引擎启动器";
     public static readonly string Base = AppDomain.CurrentDomain.BaseDirectory;
     public static readonly string[] Links = { "心灵终结（原版）.lnk", "心灵终结（Rust）.lnk" };
-    public static bool IsBusy(bool includeHud)
+    public static bool IsBusy()
     {
-        foreach (var name in new[] { "clientdx", "clientogl", "clientxna", "MentalOmegaClient", "vera20k", "gamemd", "gamemd-spawn", "MoHud.Desktop" })
+        foreach (var name in new[] { "clientdx", "clientogl", "clientxna", "MentalOmegaClient", "vera20k", "gamemd", "gamemd-spawn" })
         {
-            if (!includeHud && name == "MoHud.Desktop") continue;
             var processes = Process.GetProcessesByName(name);
             foreach (var p in processes) p.Dispose();
             if (processes.Length > 0) return true;

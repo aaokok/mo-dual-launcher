@@ -23,7 +23,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       engine: ${{ steps.refs.outputs.engine }}
-      hud: ${{ steps.refs.outputs.hud }}
       name: ${{ steps.refs.outputs.name }}
       mode: ${{ steps.refs.outputs.mode }}
       key: ${{ steps.refs.outputs.key }}
@@ -42,17 +41,16 @@ jobs:
           set -euo pipefail
           upstream=$(gh api repos/928274/vera20k-MO/branches/mo --jq .commit.sha)
           engine=$(gh api repos/aaokok/vera20k-MO/branches/mo --jq .commit.sha)
-          hud=$(gh api repos/aaokok/mo-spectator-hud/branches/feature%2Fdual-engine-hud --jq .commit.sha)
-          [[ "$engine" =~ ^[0-9a-f]{40}$ && "$hud" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$engine" =~ ^[0-9a-f]{40}$ ]]
           if [[ "$upstream" != "$engine" ]]; then
             echo "::error::Fork is behind or diverged. Check aaokok/vera20k-MO Sync MO before retrying."
             exit 1
           fi
           # A documentation or publishing-only change doesn't alter the installer.
           fingerprint() {
-            git ls-tree -r "$1" | awk -F '\t' '$2 != "README.md" && $2 != "ci/release.py" && $2 !~ /^\.github\/workflows\//' | sha256sum | cut -d' ' -f1
+            git -c core.quotePath=true ls-tree -r "$1" | awk -F '\t' '$2 != "README.md" && $2 != "ci/release.py" && $2 !~ /^\.github\/workflows\//' | sha256sum | cut -d' ' -f1
           }
-          key="$engine/$hud/$(fingerprint "$GITHUB_SHA")"
+          key="$engine/$(fingerprint "$GITHUB_SHA")"
           launcher=$GITHUB_SHA
           mode=build
           if [[ -n "$SOURCE_RUN" ]]; then
@@ -61,7 +59,7 @@ jobs:
               select(.conclusion=="success" and .head_branch=="main" and .head_repository.full_name=="aaokok/mo-dual-launcher"
                 and .path==".github/workflows/build.yml" and (.event=="push" or .event=="schedule" or .event=="workflow_dispatch")) | .head_sha')
             [[ "$launcher" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$launcher" HEAD || exit 1
-            [[ "$key" == "$engine/$hud/$(fingerprint "$launcher")" ]] || { echo "::error::Installer sources changed. Build again."; exit 1; }
+            [[ "$key" == "$engine/$(fingerprint "$launcher")" ]] || { echo "::error::Installer sources changed. Build again."; exit 1; }
             mode=reuse
           elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '
@@ -69,8 +67,8 @@ jobs:
               select([.assets[]? | select(.state=="uploaded") | .name] | contains(["MO336-Dual-Setup.exe","engine-source.zip","SHA256SUMS.txt","build.json","NOTICE.txt","Install.txt"])) | .body')
             if [[ "$previous" == *"<!-- mo-dual:$key -->"* ]]; then mode=skip; fi
           fi
-          name="MO336-win64-${engine:0:12}-${hud:0:12}-${launcher:0:12}"
-          printf 'engine=%s\nhud=%s\nlauncher=%s\nname=%s\nmode=%s\nkey=%s\n' "$engine" "$hud" "$launcher" "$name" "$mode" "$key" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+          name="MO336-win64-${engine:0:12}-${launcher:0:12}"
+          printf 'engine=%s\nlauncher=%s\nname=%s\nmode=%s\nkey=%s\n' "$engine" "$launcher" "$name" "$mode" "$key" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
 
   windows:
     needs: resolve
@@ -81,7 +79,6 @@ jobs:
       CARGO_PROFILE_FAST_INCREMENTAL: 'false'
       CARGO_TERM_COLOR: never
       CARGO_NET_RETRY: '5'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:
       - name: Use LF for Rust patches
         run: git config --global core.autocrlf false
@@ -95,32 +92,13 @@ jobs:
           ref: ${{ needs.resolve.outputs.engine }}
           path: engine
           persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          repository: aaokok/mo-spectator-hud
-          ref: ${{ needs.resolve.outputs.hud }}
-          path: hud
-          persist-credentials: false
       - name: Verify and apply all three patches
         run: |
           ./launcher/ci/apply.ps1 -EngineRoot ./engine
-          ./launcher/ci/identity.ps1 -EngineRoot ./engine -HudRoot ./hud
+          ./launcher/ci/identity.ps1 -EngineRoot ./engine
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
-        with:
-          dotnet-version: '8.0.x'
-      - name: Test and build the dual-engine HUD
-        working-directory: hud
-        run: |
-          npm --prefix web ci --registry=https://registry.npmjs.org --replace-registry-host=always --no-audit --no-fund
-          if ($LASTEXITCODE) { throw 'npm ci failed' }
-          pwsh -NoProfile -File ./scripts/build_all.ps1
       - name: Compile VERA20K with telemetry
         working-directory: engine
         run: |
@@ -130,7 +108,7 @@ jobs:
           python -m tools.cargo_run --trim-cache --dry-run --if-low-space --min-free-gib 4
           python -m tools.cargo_run --min-free-gib 4 -- build --locked --profile fast -j 4 -p vera20k --no-default-features --features telemetry-dashboard --bin vera20k
       - name: Package installer, verify contents and record hashes
-        run: ./launcher/ci/package.ps1 -EngineRoot ./engine -HudRoot ./hud
+        run: ./launcher/ci/package.ps1 -EngineRoot ./engine
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ needs.resolve.outputs.name }}
@@ -160,7 +138,6 @@ jobs:
           SOURCE_RUN: ${{ inputs.source_run || github.run_id }}
           ARTIFACT_NAME: ${{ needs.resolve.outputs.name }}
           ENGINE_SHA: ${{ needs.resolve.outputs.engine }}
-          HUD_SHA: ${{ needs.resolve.outputs.hud }}
           LAUNCHER_SHA: ${{ needs.resolve.outputs.launcher }}
           SOURCE_KEY: ${{ needs.resolve.outputs.key }}
         run: python3 ci/release.py

@@ -1,9 +1,8 @@
 # Run only on the temporary, patched Windows build checkout, before compiling.
-param([Parameter(Mandatory)][string]$EngineRoot, [Parameter(Mandatory)][string]$HudRoot)
+param([Parameter(Mandatory)][string]$EngineRoot)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$icon = (Resolve-Path -LiteralPath "$HudRoot/assets/app/icon.png").Path
-$ico = (Resolve-Path -LiteralPath "$HudRoot/assets/app/icon.ico").Path
+$assets = (Resolve-Path -LiteralPath "$PSScriptRoot/../assets").Path
 Push-Location -LiteralPath $EngineRoot
 try {
     $files = @(git diff --cached --name-only)
@@ -30,11 +29,12 @@ try {
         '.set("FileDescription", "VERA20k")' = '.set("FileDescription", "MO Dual - unofficial modified build")'
         'github.com/YuriPlanet/vera20k' = 'github.com/aaokok/mo-dual-launcher'
     }
-    foreach ($name in 'vera_icon.png','title_bar_logo.png','title_bar_logo@2x.png') {
-        Copy-Item -LiteralPath $icon -Destination "src/app/$name"
+    $icons = @{'vera_icon.png'=256; 'title_bar_logo.png'=22; 'title_bar_logo@2x.png'=44}
+    foreach ($name in $icons.Keys) {
+        Copy-Item -LiteralPath "$assets/dual-$($icons[$name]).png" -Destination "src/app/$name"
         git add -- "src/app/$name"
     }
-    Copy-Item -LiteralPath $ico -Destination '.github/release/windows/MOICON.ico'
+    Copy-Item -LiteralPath "$assets/dual.ico" -Destination '.github/release/windows/MOICON.ico'
     git add -- .github/release/windows/MOICON.ico
     foreach ($name in 'index.html','i18n.ts','i18n.js','dashboard.ts','dashboard.js') {
         $path = (Resolve-Path "tools/telemetry-dashboard/$name").Path

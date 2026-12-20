@@ -1,5 +1,6 @@
 """Publish a verified Windows package. Never execute scripts from the build artifact."""
 import hashlib
+import io
 import json
 import os
 import re
@@ -38,14 +39,33 @@ def verify(folder, revisions):
     if sorted((folder / CHECKSUMS).read_text("utf-8-sig").splitlines()) != expected:
         raise ValueError("Build checksums do not match")
     meta = json.loads((folder / "build.json").read_text("utf-8-sig"))
-    if any(meta.get(k) != v for k, v in revisions.items()):
-        raise ValueError("Unexpected engine, HUD or launcher commit")
+    if "hud" in meta or any(meta.get(k) != v for k, v in revisions.items()):
+        raise ValueError("Unexpected engine or launcher commit")
     patches = {p.name: sha(p) for p in Path("patches").glob("*.patch")}
     if not patches or patches != {p["name"]: p["sha256"].lower() for p in meta["patches"]}:
         raise ValueError("Patch hashes do not match")
     with (folder / EXE).open("rb") as binary:
         if binary.read(2) != b"MZ":
             raise ValueError("Invalid installer")
+    # Inspect the actual embedded ZIP. The PE resource can have trailing padding.
+    data = (folder / EXE).read_bytes()
+    end = data.rfind(b"PK\x05\x06")
+    if end < 0:
+        raise ValueError("No installer payload")
+    with zipfile.ZipFile(io.BytesIO(data[:end + 22])) as payload:
+        names = {name.replace("\\", "/"): name for name in payload.namelist()}
+        for name in names:
+            if (name not in {"MOStart.exe", "使用说明.txt", "LICENSE"} and not name.startswith("Rust/")) or \
+                    re.search(r"hud|webview2|wwwroot|\.dll$|(^|/)\.\.(/|$)", name, re.I):
+                raise ValueError(f"Unexpected installer component: {name}")
+        for program in ("MOStart.exe", "Rust/MOBridge.exe"):
+            exe = payload.read(names[program])
+            for token in ("MoHud", "MO_Spectator_HUD", "--tray", "MOHUD_DISPLAY_MODE"):
+                if token.encode("utf-16le") in exe or token.encode() in exe:
+                    raise ValueError(f"Unwanted dependency in {program}")
+        with payload.open(names["Rust/vera20k.exe"]) as engine:
+            if hashlib.file_digest(engine, "sha256").hexdigest() != meta["engine_sha256"].lower():
+                raise ValueError("Engine hash mismatch")
     with zipfile.ZipFile(folder / "engine-source.zip") as source:
         for name in ("Cargo.toml", "LICENSE-GPL", "MO-DUAL-NOTICE.txt", "src/app/telemetry_capture.rs"):
             if not source.getinfo("mo-dual-engine/" + name).file_size:
@@ -83,19 +103,19 @@ def download(run, name, temp):
 
 def publish(folder, hashes, revisions, tag, marker, run):
     url = f"https://github.com/{REPO}"
-    notes = f"""## [下载 Windows 64 位安装包（约 141 MB）]({url}/releases/download/{tag}/{EXE})
+    notes = f"""## [下载 Windows 64 位安装包（约 {(folder / EXE).stat().st_size / 1048576:.0f} MiB）]({url}/releases/download/{tag}/{EXE})
 
 只需下载 **{EXE}**，无需下载源码或安装编译工具。
 
-1. 准备已安装的心灵终结 3.3.6，预留 3 GB。退出游戏、启动器和托盘中的 HUD。
+1. 准备已安装的心灵终结 3.3.6，预留 3 GB。退出游戏和启动器。
 2. 双击安装包，选择游戏目录里的 `MentalOmegaClient.exe`。升级前请备份并移走旧的 `MODual` 文件夹和两个快捷方式。
-3. 打开游戏目录，双击「心灵终结（原版）」或「心灵终结（Rust）」。HUD 会自动识别引擎。
+3. 打开游戏目录，双击「心灵终结（原版）」或「心灵终结（Rust）」。两个入口只启动所选游戏客户端。
 
-Rust 入口用于本地遭遇战与观战，战役和联机请选原版。此非官方构建未签名，需要 WebView2 和 .NET Framework 4.8。没有附带原版游戏。
+Rust 入口用于本地遭遇战与观战，战役和联机请选原版。此非官方构建未签名，需要 .NET Framework 4.8。没有附带原版游戏。
 
 [安装及卸载说明]({url}/releases/download/{tag}/Install.txt) · [构建记录]({url}/actions/runs/{run}) · [对应引擎源码]({url}/releases/download/{tag}/engine-source.zip)
 
-引擎 `{revisions['engine'][:12]}` · HUD `{revisions['hud'][:12]}` · 启动器 `{revisions['launcher'][:12]}`
+引擎 `{revisions['engine'][:12]}` · 启动器 `{revisions['launcher'][:12]}`
 
 安装包 SHA-256 `{hashes[EXE]}`
 
@@ -130,10 +150,10 @@ Rust 入口用于本地遭遇战与观战，战役和联机请选原版。此非
 def main():
     env = os.environ
     run = int(env["SOURCE_RUN"])
-    revisions = {k: env[k.upper() + "_SHA"] for k in ("engine", "hud", "launcher")}
+    revisions = {k: env[k.upper() + "_SHA"] for k in ("engine", "launcher")}
     if not all(re.fullmatch("[a-f0-9]{40}", value) for value in revisions.values()):
         raise ValueError("Invalid commit")
-    if not re.fullmatch("[a-f0-9]{40}/[a-f0-9]{40}/[a-f0-9]{64}", env["SOURCE_KEY"]):
+    if not re.fullmatch("[a-f0-9]{40}/[a-f0-9]{64}", env["SOURCE_KEY"]):
         raise ValueError("Invalid package fingerprint")
     marker = f"<!-- mo-dual:{env['SOURCE_KEY']} -->"
     current = api(f"actions/runs/{int(env['GITHUB_RUN_ID'])}")

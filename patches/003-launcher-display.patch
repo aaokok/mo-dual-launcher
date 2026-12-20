@@ -10,7 +10,7 @@ index 85e9e2e3a0f8495014257f5be3e3279595b3972d..a259a293a8c1e168040169ecaf7d2970
 +            && (800..=7680).contains(&startup_options.screen_width)
 +            && (600..=4320).contains(&startup_options.screen_height)
 +        {
-+            // A windowed HUD launch with an explicit -WIDTHxHEIGHT needs a
++            // A windowed client launch with an explicit -WIDTHxHEIGHT needs a
 +            // physical client size matching its broadcast canvas, even on HiDPI.
 +            PhysicalSize::new(
 +                startup_options.screen_width as u32,
@@ -27,7 +27,7 @@ index 85e9e2e3a0f8495014257f5be3e3279595b3972d..a259a293a8c1e168040169ecaf7d2970
 -        let fullscreen = (!capture && !hidden_spawn_window && options_profile.full_screen())
 +        // The MO client owns display settings for this launch only. Leave the
 +        // standalone player's saved profile unchanged.
-+        let mo_mode = std::env::var("MOHUD_DISPLAY_MODE").ok();
++        let mo_mode = std::env::var("MO_DUAL_DISPLAY_MODE").ok();
 +        let full_screen = match mo_mode.as_deref() {
 +            Some("fullscreen") => true,
 +            Some("window" | "borderless") => false,
