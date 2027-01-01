@@ -5,30 +5,60 @@ $PSNativeCommandUseErrorActionPreference = $true
 $assets = (Resolve-Path -LiteralPath "$PSScriptRoot/../assets").Path
 Push-Location -LiteralPath $EngineRoot
 try {
+    $expected = 'src/app/initialize.rs','src/app/presentation/sidebar_surface.rs',
+        'src/app/telemetry_capture.rs','src/bin/telemetry-serve.rs','src/sim/telemetry.rs'
     $files = @(git diff --cached --name-only)
-    if ($files.Count -ne 5 -or $files -notcontains 'src/app/telemetry_capture.rs' -or (git diff --name-only)) {
+    if ($files.Count -ne $expected.Count -or (Compare-Object $expected $files -CaseSensitive) -or (git diff --name-only)) {
         throw 'Expected the temporary checkout with the three patches staged.'
     }
-    function Set-BuildText([string]$path, [hashtable]$changes) {
-        $full = (Resolve-Path -LiteralPath $path).Path
-        $text = [IO.File]::ReadAllText($full)
-        foreach ($key in $changes.Keys) {
-            if (!$text.Contains($key)) { throw "Upstream identity changed in $path. Review before packaging." }
-            $text = $text.Replace($key, $changes[$key])
+
+    # Match a single Rust field, then allow only the reviewed, case-sensitive values.
+    # Change the captured value only; do not rewrite identical text elsewhere.
+    function Convert-Field([string]$text, [string]$field, [string]$pattern, [string[]]$known, [string[]]$branded) {
+        $found = [regex]::Matches($text, $pattern)
+        if ($found.Count -eq 1) {
+            $value = $found[0].Groups[1]
+            $i = [array]::IndexOf($known, $value.Value)
+            if ($i -ge 0) {
+                $out = if ($branded.Count -eq 1) { $branded[0] } else { $branded[$i] }
+                return $text.Remove($value.Index, $value.Length).Insert($value.Index, $out)
+            }
         }
-        [IO.File]::WriteAllText($full, $text)
-        git add -- $path
+        throw "Missing, ambiguous or unreviewed upstream identity: $field. Review before packaging."
     }
-    Set-BuildText 'src/app/mod.rs' @{
-        '"VERA20K [Phobos]"' = '"MO Dual [Phobos] (unofficial)"'
-        '"VERA20K"' = '"MO Dual (unofficial)"'
-        'concat!("VERA20K ",' = 'concat!("MO Dual (modified) ",'
+
+    $appPath = (Resolve-Path -LiteralPath 'src/app/mod.rs').Path
+    $app = [IO.File]::ReadAllText($appPath)
+    # apply.ps1 and the CI checkout use LF. Keep the old Phobos branch on old
+    # engines and the one shared constant on newer engines (window + gate).
+    $legacy = @'
+if crate::rules::PHOBOS_ENABLED {
+    "VERA20K [Phobos]"
+} else {
+    "VERA20K"
+}
+'@
+    $legacyDual = $legacy.Replace('VERA20K [Phobos]', 'MO Dual [Phobos] (unofficial)').Replace('"VERA20K"', '"MO Dual (unofficial)"')
+    $app = Convert-Field $app 'WINDOW_TITLE' '(?m)^pub const WINDOW_TITLE: &str = ([^;]+);$' `
+        @($legacy, '"Mental Omega (vera20k)"') @($legacyDual, '"MO Dual (unofficial)"')
+    $app = Convert-Field $app 'BUILD_STAMP' '(?m)^pub\(crate\) const BUILD_STAMP: &str = concat!\("([^"]*)", env!\("CARGO_PKG_VERSION"\)\);$' `
+        'VERA20K ' 'MO Dual (modified) '
+
+    $buildPath = (Resolve-Path -LiteralPath 'build.rs').Path
+    $build = [IO.File]::ReadAllText($buildPath)
+    foreach ($field in 'ProductName','FileDescription') {
+        $dual = if ($field -ceq 'ProductName') { 'MO Dual' } else { 'MO Dual - unofficial modified build' }
+        $build = Convert-Field $build $field ('(?m)^ +\.set\("' + $field + '", "([^"]+)"\)$') @('VERA20k','VERA20K') $dual
     }
-    Set-BuildText 'build.rs' @{
-        '.set("ProductName", "VERA20k")' = '.set("ProductName", "MO Dual")'
-        '.set("FileDescription", "VERA20k")' = '.set("FileDescription", "MO Dual - unofficial modified build")'
-        'github.com/YuriPlanet/vera20k' = 'github.com/aaokok/mo-dual-launcher'
-    }
+    $upstream = 'github.com/YuriPlanet/vera20k'
+    $downstream = 'github.com/aaokok/mo-dual-launcher'
+    $build = Convert-Field $build 'source fallback' '(?m)^ +"(github\.com/[^"]+)"\.to_owned\(\)$' $upstream $downstream
+    $build = Convert-Field $build 'commit source' '(?m)^ +format!\("(github\.com/[^"]+)/tree/\{commit\}"\)$' $upstream $downstream
+
+    # Validate both source files before staging either.
+    [IO.File]::WriteAllText($appPath, $app)
+    [IO.File]::WriteAllText($buildPath, $build)
+    git add -- src/app/mod.rs build.rs
     $icons = @{'vera_icon.png'=256; 'title_bar_logo.png'=22; 'title_bar_logo@2x.png'=44}
     foreach ($name in $icons.Keys) {
         Copy-Item -LiteralPath "$assets/dual-$($icons[$name]).png" -Destination "src/app/$name"
